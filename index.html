@@ -84,6 +84,17 @@
     overflow-wrap:anywhere; }
   .err.on { display:block; }
   .hint { color:var(--faint); font-size:12.5px; line-height:1.65; margin:22px 4px 0; }
+  /* 최근 검색: 이 기기에 적어 둔 예전 입력들. 누르면 같은 입력으로 다시 계산한다 */
+  .caprow { display:flex; align-items:center; justify-content:space-between; margin:30px 4px 8px; }
+  .caprow .cap { margin:0; }
+  .hrow { position:relative; display:flex; align-items:center; gap:8px; min-height:58px; padding:9px 6px 9px 16px; cursor:pointer; outline:none; }
+  .hrow + .hrow::before { content:""; position:absolute; left:16px; right:0; top:0; border-top:1px solid var(--line); }
+  .hrow:active { background:rgba(0,0,0,.04); }
+  .hrow:focus-visible { box-shadow:inset 0 0 0 3px rgba(0,113,227,.35); }
+  .hrow .htx { flex:1 1 auto; min-width:0; }
+  .hrow .h1 { font-size:15px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .hrow .h2 { font-size:12.5px; color:var(--muted); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .histnote { color:var(--faint); font-size:12.5px; line-height:1.6; margin:8px 4px 0; }
   .lead .scope { display:block; margin-top:4px; font-size:13.5px; color:var(--faint); }
   /* '앱으로 설치' 안내: 폰 단독 웹앱에서만 app.js 가 채워서 보여준다(노트북 서버 화면에서는 늘 숨겨져 있다) */
   .install { display:flex; align-items:center; gap:12px; margin:22px 0 0; padding:12px 14px; border-radius:14px;
@@ -140,6 +151,11 @@
     <button type="submit" class="go" id="go"><span class="spin"></span><span id="goText">약속 장소 찾기</span></button>
     <div class="err" id="err" role="alert"></div>
   </form>
+  <div id="histWrap" hidden>
+    <div class="caprow"><span class="cap">최근 검색</span><button type="button" class="mini plain" id="histClear">모두 지우기</button></div>
+    <div class="card" id="hist"></div>
+    <p class="histnote">누르면 같은 입력으로 다시 계산해요. 정밀 계산 결과는 24시간 동안만 다시 볼 수 있고, 그 뒤에는 추정으로 계산해요. 기록은 이 기기에만 저장돼요.</p>
+  </div>
   <div class="install" id="install" hidden>
     <button type="button" id="installBtn" hidden>앱으로 설치</button>
     <span id="installText"></span>
@@ -261,22 +277,78 @@ function setBusy(on) {
   renderGo();
 }
 
-$("form").addEventListener("submit", async e => {
-  e.preventDefault();
-  if ($("go").disabled) return;
-  // 장소를 채운 줄만 보낸다. 이름을 비워 두면 흐리게 보이던 이름(나, 친구1 …)을 쓴다.
-  const people = state.people.map((p, i) => ({ label: p.label.trim() || defaultName(i), place: p.place.trim() })).filter(p => p.place);
-  if (people.length < 2) { showError("출발지를 두 곳 이상 넣어 주세요."); return; }
-  if (usePrecise() && backend.key && !backend.key.get()) { showError("정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해 주세요."); $("okey").focus(); return; }
+// ---------- 최근 검색 ----------
+// 저장하는 것은 '입력'(누가 어디서 출발하는지, 이동 수단, 언제 찾았는지)뿐이다. 결과 화면 자체는 저장하지 않고, 누르면 다시 계산한다.
+//   · 추정 계산은 같은 입력이면 늘 같은 결과가 나오고 1초도 안 걸린다 → 다시 계산하는 것이 곧 '불러오기'다.
+//   · 정밀 계산(ODsay) 결과는 받은 지 24시간 동안만 기기에 남는다(약관 때문에 더 오래 두지 않는다).
+//     그 안에 다시 누르면 받아 둔 결과로 보여주고(cached_only: 새로 부르지 않으니 돈이 안 든다), 지나면 추정으로 계산한다.
+const HIST_KEY = "meetpoint.history.v1", HIST_MAX = 20, DAY_MS = 24 * 3600 * 1000;
+let hist = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(HIST_KEY) || "[]");
+  if (Array.isArray(saved)) hist = saved.filter(h => h && Array.isArray(h.people) && h.people.length >= 2 && h.people.every(p => p && typeof p.place === "string")).slice(0, HIST_MAX);
+} catch (e) { /* 저장소를 못 쓰면 기록 없이 동작한다 */ }
+const saveHist = () => { try { localStorage.setItem(HIST_KEY, JSON.stringify(hist)); } catch (e) {} };
+const sameSearch = (a, b) => a.mode === b.mode && JSON.stringify(a.people) === JSON.stringify(b.people);
+// 맨 위에 올린다. 같은 입력이 이미 있으면 한 줄로 합친다. keepOld = 기록을 눌러서 다시 본 경우 → 원래 찾은 시각과 '정밀' 표시를 그대로 둔다
+function remember(entry, keepOld) {
+  const old = hist.find(h => sameSearch(h, entry));
+  hist = [keepOld && old ? old : entry].concat(hist.filter(h => !sameSearch(h, entry))).slice(0, HIST_MAX);
+  saveHist(); renderHist();
+}
+const two = n => String(n).padStart(2, "0");
+const whenText = t => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${two(d.getHours())}:${two(d.getMinutes())}`; };
+function renderHist() {
+  $("histWrap").hidden = hist.length === 0;
+  $("hist").innerHTML = hist.map((h, k) =>
+    `<div class="hrow" data-k="${k}" role="button" tabindex="0"><div class="htx">` +
+    `<div class="h1">${esc(h.people.map(p => p.place).join(" · "))}</div>` +
+    `<div class="h2">${h.people.length}명 · ${h.mode === "car" ? "자동차" : "대중교통"}${h.precise ? " · 정밀 계산" : ""} · ${whenText(h.t)}</div></div>` +
+    `<button type="button" class="del" data-k="${k}" aria-label="이 기록 지우기">` +
+    `<svg viewBox="0 0 18 18"><path d="M9 1.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15Zm3.2 9.6-1.1 1.1L9 10.1l-2.1 2.1-1.1-1.1L7.9 9 5.8 6.9l1.1-1.1L9 7.9l2.1-2.1 1.1 1.1L10.1 9l2.1 2.1Z"/></svg></button></div>`).join("");
+}
+function openHist(k) {
+  const h = hist[k];
+  if (!h || busy) return;
+  state.people = h.people.map(p => ({ label: String(p.label || ""), place: p.place }));   // 입력 칸도 그 검색으로 바꿔 둔다(고쳐서 다시 찾기 쉽게)
+  state.mode = h.mode === "car" ? "car" : "transit";
+  save(); render();
+  const fresh = h.precise === true && CFG.precise && state.mode === "transit" && Date.now() - h.t < DAY_MS;
+  runSearch(h.people, state.mode, fresh, true);
+}
+$("hist").addEventListener("click", e => {
+  const del = e.target.closest(".del");
+  if (del) { hist.splice(+del.dataset.k, 1); saveHist(); renderHist(); return; }
+  const row = e.target.closest(".hrow");
+  if (row) openHist(+row.dataset.k);
+});
+$("hist").addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("hrow")) { e.preventDefault(); openHist(+e.target.dataset.k); }
+});
+$("histClear").addEventListener("click", () => { hist = []; saveHist(); renderHist(); });
+
+// 찾기. fromHistory = 최근 검색을 눌러서 다시 보는 경우(정밀이면 받아 둔 결과만 쓴다)
+async function runSearch(people, mode, precise, fromHistory) {
   showError(""); setBusy(true);
   try {
-    const data = await backend.find({ people, mode: state.mode, precise: usePrecise() });
+    const data = await backend.find({ people, mode, precise, cached_only: fromHistory && precise });
+    if (data.ok || data.leaving) remember({ t: Date.now(), mode, precise, people }, fromHistory);
     if (data.leaving) return;          // 결과 화면으로 넘어가는 중. 버튼은 '찾는 중'으로 둔 채 둔다
     if (!data.ok) showError(data.error || "계산하지 못했어요. 입력을 확인하고 다시 해 주세요.");
   } catch (err) {
     showError(backend.downMessage);
   }
   setBusy(false);
+}
+
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  if ($("go").disabled) return;
+  // 장소를 채운 줄만 보낸다. 이름을 비워 두면 흐리게 보이던 이름(나, 친구1 …)을 쓴다.
+  const people = state.people.map((p, i) => ({ label: p.label.trim() || defaultName(i), place: p.place.trim() })).filter(p => p.place);
+  if (people.length < 2) { showError("출발지를 두 곳 이상 넣어 주세요."); return; }
+  if (usePrecise() && backend.key && !backend.key.get()) { showError("정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해 주세요."); $("okey").focus(); return; }
+  runSearch(people, state.mode, usePrecise(), false);
 });
 // 결과 화면에서 '뒤로'로 돌아오면 브라우저가 이 화면을 그대로 되살린다 → '찾는 중' 상태를 풀어 준다
 window.addEventListener("pageshow", () => setBusy(false));
@@ -292,6 +364,7 @@ $("hint").innerHTML = CFG.app
   "<br>기본은 지하철 그래프로 어림한 시간이에요(무료). 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어요." +
   (CFG.precise ? " 그럴 땐 정밀 계산을 켜 주세요." : ""));
 render();
+renderHist();
 </script>
 </body>
 </html>

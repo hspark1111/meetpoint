@@ -11,7 +11,7 @@
 //   → 돌아온 결과 지도(HTML)를 띄운다.  검색 규칙·계산·ODsay 호출은 전부 노트북 버전과 같은 파이썬 코드다.
 (() => {
   "use strict";
-  const CFG = {"version": "6681403ae8cc", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
+  const CFG = {"version": "e42f8c802473", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
 
   // ---------- 작업 스레드와 쪽지 주고받기 ----------
   let worker = null, nextId = 1;
@@ -33,10 +33,10 @@
     };
     worker.onerror = () => {                                   // 작업 스레드 자체가 죽었다 → 기다리던 것을 모두 실패로 돌리고, 다음에 새로 켠다
       for (const w of waiting.values()) w.reject(new Error("worker"));
-      waiting.clear(); worker = null;
+      waiting.clear(); worker = null; booted = null;
     };
   }
-  function ask(op, ...args) {
+  function send(op, ...args) {
     if (!worker) startWorker();
     return new Promise((resolve, reject) => {
       const id = nextId++;
@@ -44,12 +44,24 @@
       worker.postMessage({ id, op, args });
     });
   }
-  const boot = () => ask("boot");
+  // 작업 스레드에 보내는 첫 쪽지는 늘 "boot" 다: 이 기기에 보관해 둔 ODsay 결과 꾸러미를 같이 넘겨야 하기 때문이다.
+  let booted = null;
+  function boot() {
+    if (!booted) {
+      booted = send("boot", savedCache());
+      booted.catch(() => { booted = null; });
+    }
+    return booted;
+  }
+  const ask = (op, ...args) => boot().then(() => send(op, ...args));
 
   // ---------- 이 기기에만 두는 것 ----------
   // ODsay 키: 돈이 나가는 키라서 공개 페이지에 넣지 않는다. 사용자가 이 기기에 한 번 넣으면 이 브라우저 저장소에만 둔다.
   // 호출 횟수: 이 기기에서 이번 달에 ODsay 를 몇 번 불렀는지(노트북에서 부른 것은 노트북 장부에 따로 있다).
-  const KEY_AT = "meetpoint.odsay.key.v1", USE_AT = "meetpoint.odsay.usage.v1";
+  // ODsay 결과 꾸러미: 정밀 계산으로 받은 경로 결과. 받은 지 24시간 안에는 같은 검색을 다시 봐도 돈이 들지 않게 보관한다
+  //   (노트북의 24시간 캐시 파일과 같은 정책. ODsay 약관 때문에 그보다 오래 두지 않는다). 카카오 검색 결과는 보관하지 않는다.
+  const KEY_AT = "meetpoint.odsay.key.v1", USE_AT = "meetpoint.odsay.usage.v1", CACHE_AT = "meetpoint.odsay.cache.v1";
+  const DAY_MS = 24 * 3600 * 1000;
   const store = {
     get(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } },
     set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
@@ -57,6 +69,14 @@
   };
   const thisMonth = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
   const readUsage = () => { try { return JSON.parse(store.get(USE_AT) || "{}") || {}; } catch (e) { return {}; } };
+  function savedCache() {
+    try {
+      const saved = JSON.parse(store.get(CACHE_AT) || "null");
+      if (saved && typeof saved.text === "string" && Date.now() - saved.t < DAY_MS) return saved.text;
+    } catch (e) { /* 깨진 값은 버린다 */ }
+    store.del(CACHE_AT);                    // 없거나, 깨졌거나, 24시간이 지났다
+    return "";
+  }
   const key = {
     get: () => store.get(KEY_AT),
     set: v => store.set(KEY_AT, String(v).trim()),
@@ -154,20 +174,22 @@
     onProgress: null,           // 입력 화면이 넣어 두면 정밀 계산 중에 (지금, 전체) 로 불린다
     async find(payload) {
       const precise = payload.precise === true;
-      if (precise && !key.get()) return { ok: false, error: "정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해 주세요." };
-      if (precise && navigator.onLine === false) return { ok: false, error: "정밀 계산은 인터넷이 필요해요. 연결하고 다시 하거나, 정밀 계산을 끄고 찾아 주세요." };
+      const cachedOnly = precise && payload.cached_only === true;   // '최근 검색'에서 다시 볼 때: 받아 둔 결과만 쓰고 새로 부르지 않는다
+      if (precise && !cachedOnly && !key.get()) return { ok: false, error: "정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해 주세요." };
+      if (precise && !cachedOnly && navigator.onLine === false) return { ok: false, error: "정밀 계산은 인터넷이 필요해요. 연결하고 다시 하거나, 정밀 계산을 끄고 찾아 주세요." };
       const text = JSON.stringify({ people: payload.people, mode: payload.mode });
       let out;
       try {
         const plan = JSON.parse(await ask("requests", text));
         const searched = plan.ok ? await searchAll(plan.queries) : [];   // 입력이 이상하면 검색하지 않는다(오류 문장은 아래 계산이 돌려준다)
-        const options = precise ? { precise: true, odsay_key: key.get(), month_calls: usage.get() } : {};
+        const options = precise ? { precise: true, cached_only: cachedOnly, odsay_key: key.get(), month_calls: usage.get() } : {};
         out = JSON.parse(await ask("find", text, JSON.stringify(searched), JSON.stringify(options)));
       } catch (e) {
         if (e.message === "boot") throw e;                            // 계산 프로그램을 못 켰다 → 입력 화면이 downMessage 를 보여준다
         return { ok: false, error: "계산하다가 문제가 생겼어요. 앱을 닫았다가 다시 열어서 해 주세요." };
       }
       usage.add(out.called || 0);                                     // 실패했더라도 실제로 부른 만큼은 적는다
+      if (out.cache) store.set(CACHE_AT, JSON.stringify({ t: Date.now(), text: out.cache }));   // 새로 받은 결과를 24시간 보관
       if (out.ok) { showResult(out.html); return { ok: true }; }
       return { ok: false, error: out.error };
     },

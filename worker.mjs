@@ -8,13 +8,14 @@
 //
 // 화면(app.js)과는 쪽지(postMessage)로만 이야기한다.
 //   화면 → 여기:  { id, op: "boot" | "requests" | "find", args: [글, …] }
+//                 boot 의 args[0] = 화면이 이 기기에 보관해 둔 ODsay 결과 꾸러미(없으면 빈 글). 파이썬의 캐시 파일 자리에 써 준다.
 //   여기 → 화면:  { id, ok: true, result: 글 }  |  { id, ok: false, error: 글 }
 //                 '{"progress":[지금, 전체]}' (글 한 줄)  ← 정밀 계산 중에 파이썬이 직접 보낸다
 // 모듈 방식(.mjs)인 이유: 이 버전의 Pyodide 는 모듈 방식 작업 스레드만 지원한다.
 const CFG = {"pyodide": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"};   // 빌드할 때 들어온다: { pyodide: 실행기 주소 }
 
 let booting = null;
-function boot() {
+function boot(savedCache) {
   if (booting) return booting;
   booting = (async () => {
     const bundle = fetch("bundle.json").then(r => { if (!r.ok) throw new Error("bundle.json " + r.status); return r.json(); });
@@ -25,6 +26,9 @@ function boot() {
       py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
       py.FS.writeFile(full, text);
     }
+    // 이 가상 폴더는 앱을 닫으면 사라진다. 그래서 24시간짜리 ODsay 결과(캐시 파일)는 화면 쪽이 보관했다가 여기로 되돌려 준다.
+    // 24시간이 지난 항목은 파이썬의 Cache 가 읽을 때 스스로 버린다.
+    if (savedCache) py.FS.writeFile("/app/.meetpoint_cache.json", savedCache);
     py.runPython([
       "import sys",
       'sys.path.insert(0, "/app")',
@@ -41,7 +45,7 @@ function boot() {
 self.onmessage = async event => {
   const { id, op, args } = event.data;
   try {
-    const py = await boot();
+    const py = await boot(op === "boot" ? args[0] : "");
     let result = "";
     if (op === "requests") result = py.requests(args[0]);
     else if (op === "find") result = py.find(args[0], args[1], args[2]);
