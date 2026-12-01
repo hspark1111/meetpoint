@@ -95,7 +95,7 @@
 <body>
 <div class="wrap">
   <h1>어디서 만날까?</h1>
-  <p class="lead">각자 출발하는 곳을 넣으면, 모두의 이동 시간이 비슷한 지하철역을 찾아줘.</p>
+  <p class="lead">각자 출발하는 곳을 넣으면, 모두의 이동 시간이 비슷한 지하철역을 찾아 드려요.</p>
   <div class="cap">출발지</div>
   <form id="form" autocomplete="off">
     <div class="card">
@@ -117,7 +117,7 @@
               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
             <button type="button" class="mini" id="okeySave">저장</button>
           </div>
-          <div class="keynote">ODsay LAB에서 받은 웹(URI) 키를 넣어줘. 이 기기에만 저장되고, 다른 곳으로 보내지 않아(ODsay를 부를 때만 써).</div>
+          <div class="keynote">ODsay LAB에서 받은 웹(URI) 키를 넣어 주세요. 이 기기에만 저장되고, 다른 곳으로 보내지 않아요(ODsay를 부를 때만 써요).</div>
         </div>
         <div class="keysaved" id="keyOld">
           <span id="keyInfo"></span>
@@ -159,8 +159,8 @@ function renderGo() {
   $("opt").classList.toggle("on", CFG.precise && state.mode === "transit");
   $("gap").style.display = (CFG.precise && state.mode === "transit") ? "none" : "block";
   $("sw").setAttribute("aria-checked", String(usePrecise()));
-  $("optText").textContent = `실제 길찾기(ODsay)로 상위 후보를 다시 계산해. 30초쯤 걸리고 최대 약 ${maxWon().toLocaleString()}원이 들어.`;
-  $("goText").textContent = busy ? (usePrecise() ? (progress ? `정밀 계산 중… ${progress}` : "정밀 계산 중… 30초쯤 걸려") : "찾는 중…")
+  $("optText").textContent = `실제 길찾기(ODsay)로 상위 후보를 다시 계산해요. 30초쯤 걸리고 최대 약 ${maxWon().toLocaleString()}원이 들어요.`;
+  $("goText").textContent = busy ? (usePrecise() ? (progress ? `정밀 계산 중… ${progress}` : "정밀 계산 중… 30초쯤 걸려요") : "찾는 중…")
     : (usePrecise() ? `정밀 계산으로 찾기 · 최대 약 ${maxWon().toLocaleString()}원` : "약속 장소 찾기");
   // ODsay 키 칸: 키를 이 기기에 두는 쪽(폰 단독 웹앱)에서, 정밀 계산을 켰을 때만
   const keyed = !!backend.key && usePrecise();
@@ -169,7 +169,7 @@ function renderGo() {
     const has = !!backend.key.get(), n = backend.usage ? backend.usage.get() : 0;
     $("keyNew").style.display = has ? "none" : "block";
     $("keyOld").style.display = has ? "flex" : "none";
-    $("keyInfo").textContent = `키가 이 기기에 저장돼 있어 · 이번 달 ${n}회, 약 ${(n * CFG.won).toLocaleString()}원`;
+    $("keyInfo").textContent = `키가 이 기기에 저장돼 있어요 · 이번 달 ${n}회, 약 ${(n * CFG.won).toLocaleString()}원`;
   }
 }
 
@@ -199,8 +199,8 @@ $("sw").addEventListener("click", () => {
 });
 function saveKey() {
   const v = $("okey").value.trim();
-  if (!v || /\s/.test(v)) { showError("ODsay 키를 빈칸 없이 그대로 붙여 넣어줘."); return; }
-  if (!backend.key.set(v)) { showError("이 브라우저에는 저장할 수 없어(사생활 보호 모드일 수 있어)."); return; }
+  if (!v || /\s/.test(v)) { showError("ODsay 키를 빈칸 없이 그대로 붙여 넣어 주세요."); return; }
+  if (!backend.key.set(v)) { showError("이 브라우저에는 저장할 수 없어요(사생활 보호 모드일 수 있어요)."); return; }
   $("okey").value = ""; showError(""); renderGo();
 }
 $("okeySave").addEventListener("click", saveKey);
@@ -230,7 +230,7 @@ $("seg").addEventListener("click", e => {
 // 계산을 맡길 곳. 기본은 노트북의 서버(/api/find)다.
 // 폰 단독 웹앱은 이 화면을 그대로 쓰되, window.MEETPOINT_BACKEND 로 '브라우저 안에서 계산하는' 쪽을 끼워 넣는다(pwa/app.js).
 const backend = window.MEETPOINT_BACKEND || {
-  downMessage: "PC의 프로그램에 연결하지 못했어. 프로그램 창이 켜져 있는지, 폰이 같은 와이파이인지 확인해줘.",
+  downMessage: "PC의 프로그램에 연결하지 못했어요. 프로그램 창이 켜져 있는지, 폰이 같은 와이파이인지 확인해 주세요.",
   async find(payload) {
     const res = await fetch("/api/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const data = await res.json();
@@ -251,13 +251,13 @@ $("form").addEventListener("submit", async e => {
   if ($("go").disabled) return;
   // 장소를 채운 줄만 보낸다. 이름을 비워 두면 흐리게 보이던 이름(나, 친구1 …)을 쓴다.
   const people = state.people.map((p, i) => ({ label: p.label.trim() || defaultName(i), place: p.place.trim() })).filter(p => p.place);
-  if (people.length < 2) { showError("출발지를 두 곳 이상 넣어줘."); return; }
-  if (usePrecise() && backend.key && !backend.key.get()) { showError("정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해줘."); $("okey").focus(); return; }
+  if (people.length < 2) { showError("출발지를 두 곳 이상 넣어 주세요."); return; }
+  if (usePrecise() && backend.key && !backend.key.get()) { showError("정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해 주세요."); $("okey").focus(); return; }
   showError(""); setBusy(true);
   try {
     const data = await backend.find({ people, mode: state.mode, precise: usePrecise() });
     if (data.leaving) return;          // 결과 화면으로 넘어가는 중. 버튼은 '찾는 중'으로 둔 채 둔다
-    if (!data.ok) showError(data.error || "계산하지 못했어. 입력을 확인하고 다시 해줘.");
+    if (!data.ok) showError(data.error || "계산하지 못했어요. 입력을 확인하고 다시 해 주세요.");
   } catch (err) {
     showError(backend.downMessage);
   }
@@ -268,14 +268,14 @@ window.addEventListener("pageshow", () => setBusy(false));
 
 $("hint").innerHTML = CFG.app
   ? (CFG.search
-      ? "지하철역은 ‘역’을 빼고 써도 돼(강남, 홍대). 학교·건물·주소는 인터넷이 있을 때 찾아 주고, 어디가 잡혔는지 결과 화면에 나와. 역 이름만 쓰면 인터넷 없이도 돼."
-      : "지하철역 이름으로 넣어줘. ‘역’은 빼고 써도 돼(강남, 홍대). ‘위도,경도’도 돼. 이 앱은 폰 안에서 계산해서 인터넷이 없어도 열려.") +
-    "<br>기본은 지하철 그래프로 어림한 시간이야(무료). 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어. 그럴 땐 정밀 계산을 켜(ODsay 키 필요, 유료)."
+      ? "지하철역은 ‘역’을 빼고 써도 돼요(강남, 홍대). 학교·건물·주소는 인터넷이 있을 때 찾아 주고, 어디가 잡혔는지 결과 화면에 나와요. 역 이름만 쓰면 인터넷 없이도 돼요."
+      : "지하철역 이름으로 넣어 주세요. ‘역’은 빼고 써도 돼요(강남, 홍대). ‘위도,경도’도 돼요. 이 앱은 기기 안에서 계산해서 인터넷이 없어도 열려요.") +
+    "<br>기본은 지하철 그래프로 어림한 시간이에요(무료). 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어요. 그럴 땐 정밀 계산을 켜 주세요(ODsay 키 필요, 유료)."
   : ((CFG.search
-  ? "지하철역은 ‘역’을 빼고 써도 돼(강남, 홍대). 학교·건물·주소는 서울 안을 먼저 검색하고, 어디가 잡혔는지 결과 화면에 나오니까 한 번 확인해줘."
-  : "지금은 장소 이름 검색이 꺼져 있어(카카오 키 없음). 지하철역 이름이나 ‘위도,경도’로 넣어줘.") +
-  "<br>기본은 지하철 그래프로 어림한 시간이야(무료). 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어." +
-  (CFG.precise ? " 그럴 땐 정밀 계산을 켜." : ""));
+  ? "지하철역은 ‘역’을 빼고 써도 돼요(강남, 홍대). 학교·건물·주소는 서울 안을 먼저 검색하고, 어디가 잡혔는지 결과 화면에 나오니 한 번 확인해 주세요."
+  : "지금은 장소 이름 검색이 꺼져 있어요(카카오 키 없음). 지하철역 이름이나 ‘위도,경도’로 넣어 주세요.") +
+  "<br>기본은 지하철 그래프로 어림한 시간이에요(무료). 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어요." +
+  (CFG.precise ? " 그럴 땐 정밀 계산을 켜 주세요." : ""));
 render();
 </script>
 </body>

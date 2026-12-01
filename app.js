@@ -11,7 +11,7 @@
 //   → 돌아온 결과 지도(HTML)를 띄운다.  검색 규칙·계산·ODsay 호출은 전부 노트북 버전과 같은 파이썬 코드다.
 (() => {
   "use strict";
-  const CFG = {"version": "aaf75ab1513f", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
+  const CFG = {"version": "9c8818cadb51", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
 
   // ---------- 작업 스레드와 쪽지 주고받기 ----------
   let worker = null, nextId = 1;
@@ -149,13 +149,13 @@
 
   // ---------- 입력 화면이 계산을 맡기는 창구 ----------
   const backend = window.MEETPOINT_BACKEND = {
-    downMessage: "계산 프로그램을 불러오지 못했어. 인터넷에 연결된 상태로 한 번 열어 주면 그다음부터는 인터넷 없이도 돼.",
+    downMessage: "계산 프로그램을 불러오지 못했어요. 인터넷에 연결된 상태로 한 번 열면 그다음부터는 인터넷 없이도 돼요.",
     key, usage,                 // 입력 화면이 'ODsay 키 넣기' 칸과 이번 달 사용량을 보여주는 데 쓴다
     onProgress: null,           // 입력 화면이 넣어 두면 정밀 계산 중에 (지금, 전체) 로 불린다
     async find(payload) {
       const precise = payload.precise === true;
-      if (precise && !key.get()) return { ok: false, error: "정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해줘." };
-      if (precise && navigator.onLine === false) return { ok: false, error: "정밀 계산은 인터넷이 필요해. 연결하고 다시 하거나, 정밀 계산을 끄고 찾아줘." };
+      if (precise && !key.get()) return { ok: false, error: "정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해 주세요." };
+      if (precise && navigator.onLine === false) return { ok: false, error: "정밀 계산은 인터넷이 필요해요. 연결하고 다시 하거나, 정밀 계산을 끄고 찾아 주세요." };
       const text = JSON.stringify({ people: payload.people, mode: payload.mode });
       let out;
       try {
@@ -165,7 +165,7 @@
         out = JSON.parse(await ask("find", text, JSON.stringify(searched), JSON.stringify(options)));
       } catch (e) {
         if (e.message === "boot") throw e;                            // 계산 프로그램을 못 켰다 → 입력 화면이 downMessage 를 보여준다
-        return { ok: false, error: "계산하다가 문제가 생겼어. 앱을 닫았다가 다시 열어서 해줘." };
+        return { ok: false, error: "계산하다가 문제가 생겼어요. 앱을 닫았다가 다시 열어서 해 주세요." };
       }
       usage.add(out.called || 0);                                     // 실패했더라도 실제로 부른 만큼은 적는다
       if (out.ok) { showResult(out.html); return { ok: true }; }
