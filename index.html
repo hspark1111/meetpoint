@@ -84,6 +84,16 @@
     overflow-wrap:anywhere; }
   .err.on { display:block; }
   .hint { color:var(--faint); font-size:12.5px; line-height:1.65; margin:22px 4px 0; }
+  .lead .scope { display:block; margin-top:4px; font-size:13.5px; color:var(--faint); }
+  /* '앱으로 설치' 안내: 폰 단독 웹앱에서만 app.js 가 채워서 보여준다(노트북 서버 화면에서는 늘 숨겨져 있다) */
+  .install { display:flex; align-items:center; gap:12px; margin:22px 0 0; padding:12px 14px; border-radius:14px;
+    background:var(--panel); box-shadow:0 0 0 1px var(--line); font-size:13px; line-height:1.5; color:var(--muted); }
+  .install[hidden] { display:none; }
+  /* 화면의 주인공은 '약속 장소 찾기' 버튼이다 → 설치 버튼은 옅은 색으로 한 단계 낮춘다 */
+  .install button { flex:0 0 auto; height:38px; padding:0 14px; border:0; border-radius:10px; background:rgba(0,113,227,.1); color:var(--accent);
+    font:inherit; font-size:14.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  .install button:active { background:rgba(0,113,227,.2); }
+  .install button[hidden] { display:none; }
   @media (prefers-reduced-motion: reduce) { .spin { animation-duration:2.4s; } .go { transition:none; } }
 </style>
 <link rel="manifest" href="manifest.webmanifest">
@@ -95,7 +105,8 @@
 <body>
 <div class="wrap">
   <h1>어디서 만날까?</h1>
-  <p class="lead">각자 출발하는 곳을 넣으면, 모두의 이동 시간이 비슷한 지하철역을 찾아 드려요.</p>
+  <p class="lead">각자 출발하는 곳을 넣으면, 모두의 이동 시간이 비슷한 지하철역을 찾아 드려요.
+    <span class="scope">서울 안 이동 기준이며, 시간은 평소 기준 추정값이에요.</span></p>
   <div class="cap">출발지</div>
   <form id="form" autocomplete="off">
     <div class="card">
@@ -129,6 +140,10 @@
     <button type="submit" class="go" id="go"><span class="spin"></span><span id="goText">약속 장소 찾기</span></button>
     <div class="err" id="err" role="alert"></div>
   </form>
+  <div class="install" id="install" hidden>
+    <button type="button" id="installBtn" hidden>앱으로 설치</button>
+    <span id="installText"></span>
+  </div>
   <p class="hint" id="hint"></p>
 </div>
 <script>

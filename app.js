@@ -11,7 +11,7 @@
 //   → 돌아온 결과 지도(HTML)를 띄운다.  검색 규칙·계산·ODsay 호출은 전부 노트북 버전과 같은 파이썬 코드다.
 (() => {
   "use strict";
-  const CFG = {"version": "9c8818cadb51", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
+  const CFG = {"version": "6681403ae8cc", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
 
   // ---------- 작업 스레드와 쪽지 주고받기 ----------
   let worker = null, nextId = 1;
@@ -172,7 +172,48 @@
       return { ok: false, error: out.error };
     },
   };
-  window.MEETPOINT_APP = { boot, ask, searchAll, version: CFG.version };   // 확인·디버깅용
+  window.MEETPOINT_APP = { boot, ask, searchAll, version: CFG.version, installState: () => installState() };   // 확인·디버깅용
+
+  // ---------- '앱으로 설치' 안내 ----------
+  // 브라우저가 "이 페이지는 앱으로 설치할 수 있어"라고 알려 오면(beforeinstallprompt) 그 신호를 잡아 두었다가,
+  // 사용자가 버튼을 누를 때 설치 창을 띄운다. 이 신호는 안드로이드·PC 의 크롬 계열만 준다.
+  // 신호가 없는 곳(아이폰 등)에서는 직접 하는 방법을 글로 알려 준다. 이미 설치해서 앱으로 연 경우에는 아무것도 보여주지 않는다.
+  const INSTALL_TEXT = {
+    ready: "홈 화면에 아이콘이 생기고, 인터넷이 없어도 열려요.",
+    inapp: "메신저 안의 브라우저에서는 설치할 수 없어요. 메뉴에서 ‘다른 브라우저로 열기’를 눌러 크롬이나 사파리로 열어 주세요.",
+    ios: "앱처럼 쓰려면 사파리의 공유 버튼을 누른 뒤 ‘홈 화면에 추가’를 눌러 주세요.",
+    other: "앱처럼 쓰려면 브라우저 메뉴에서 ‘홈 화면에 추가’(또는 ‘앱 설치’)를 눌러 주세요.",
+  };
+  let installEvent = null;
+  function installState() {
+    const ua = navigator.userAgent || "";
+    if (window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true) return "installed";
+    if (/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test(ua)) return "inapp";
+    if (installEvent) return "ready";
+    return /iPhone|iPad|iPod/.test(ua) ? "ios" : "other";
+  }
+  function renderInstall() {
+    const box = document.getElementById("install");
+    if (!box) return;
+    const state = installState();
+    box.hidden = state === "installed";
+    if (box.hidden) return;
+    document.getElementById("installBtn").hidden = state !== "ready";
+    document.getElementById("installText").textContent = INSTALL_TEXT[state];
+  }
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvent = e; renderInstall(); });
+  window.addEventListener("appinstalled", () => { installEvent = null; const box = document.getElementById("install"); if (box) box.hidden = true; });
+  document.addEventListener("DOMContentLoaded", () => {
+    renderInstall();
+    document.getElementById("installBtn").addEventListener("click", async () => {
+      if (!installEvent) return;
+      const asked = installEvent;
+      installEvent = null;                    // 설치 창은 신호 하나로 한 번만 띄울 수 있다
+      asked.prompt();
+      try { await asked.userChoice; } catch (e) { /* 창을 그냥 닫은 경우 */ }
+      renderInstall();
+    });
+  });
 
   // 화면이 뜨자마자 미리 켜 둔다(사용자가 입력하는 동안 준비가 끝난다)
   window.addEventListener("load", () => { boot().catch(() => {}); });
