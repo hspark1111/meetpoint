@@ -46,9 +46,23 @@
   .seg button.on { background:#fff; font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); }
 
   /* 정밀 계산 스위치 (대중교통 + ODsay 키가 있을 때만 보인다) */
-  .opt { display:none; align-items:center; gap:12px; padding:12px 14px 12px 16px; margin:0 0 22px; }
-  .opt.on { display:flex; }
+  .opt { display:none; padding:12px 14px 12px 16px; margin:0 0 22px; }
+  .opt.on { display:block; }
+  .optrow { display:flex; align-items:center; gap:12px; }
   .opt .tx { flex:1 1 auto; min-width:0; }
+  /* ODsay 키 칸: 폰 단독 웹앱에서 정밀 계산을 켰을 때만 보인다 (노트북 버전은 키가 PC의 .env 에 있어서 필요 없다) */
+  .keybox { display:none; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+  .keybox.on { display:block; }
+  .keyline { display:flex; gap:8px; }
+  .keyline input { flex:1 1 auto; min-width:0; height:40px; padding:0 12px; border:0; border-radius:10px; background:var(--bg);
+    font:inherit; font-size:16px; color:var(--text); outline:0; }
+  .keyline input:focus { box-shadow:0 0 0 3px rgba(0,113,227,.25); }
+  .mini { flex:0 0 auto; height:40px; padding:0 14px; border:0; border-radius:10px; background:rgba(0,113,227,.1); color:var(--accent);
+    font:inherit; font-size:14.5px; font-weight:600; cursor:pointer; }
+  .mini:active { background:rgba(0,113,227,.2); }
+  .mini.plain { background:transparent; padding:0 4px; height:auto; font-weight:500; }
+  .keynote { font-size:12.5px; color:var(--muted); line-height:1.5; margin-top:8px; }
+  .keysaved { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:13.5px; }
   .opt .t1 { font-size:16px; font-weight:500; }
   .opt .t2 { font-size:12.5px; color:var(--muted); line-height:1.45; margin-top:2px; }
   .sw { flex:0 0 51px; height:31px; border:0; padding:0; border-radius:16px; background:rgba(120,120,128,.24); position:relative; cursor:pointer;
@@ -92,8 +106,24 @@
       <button type="button" data-mode="transit">대중교통</button><button type="button" data-mode="car">자동차</button>
     </div>
     <div class="card opt" id="opt">
-      <div class="tx"><div class="t1">정밀 계산</div><div class="t2" id="optText"></div></div>
-      <button type="button" class="sw" id="sw" role="switch" aria-checked="false" aria-label="정밀 계산"></button>
+      <div class="optrow">
+        <div class="tx"><div class="t1">정밀 계산</div><div class="t2" id="optText"></div></div>
+        <button type="button" class="sw" id="sw" role="switch" aria-checked="false" aria-label="정밀 계산"></button>
+      </div>
+      <div class="keybox" id="keybox">
+        <div id="keyNew">
+          <div class="keyline">
+            <input id="okey" type="password" placeholder="ODsay 웹(URI) 키 붙여넣기" maxlength="200" aria-label="ODsay 키"
+              autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <button type="button" class="mini" id="okeySave">저장</button>
+          </div>
+          <div class="keynote">ODsay LAB에서 받은 웹(URI) 키를 넣어줘. 이 기기에만 저장되고, 다른 곳으로 보내지 않아(ODsay를 부를 때만 써).</div>
+        </div>
+        <div class="keysaved" id="keyOld">
+          <span id="keyInfo"></span>
+          <button type="button" class="mini plain" id="okeyClear">키 지우기</button>
+        </div>
+      </div>
     </div>
     <div id="gap" style="height:8px"></div>
     <button type="submit" class="go" id="go"><span class="spin"></span><span id="goText">약속 장소 찾기</span></button>
@@ -102,7 +132,7 @@
   <p class="hint" id="hint"></p>
 </div>
 <script>
-const CFG = {"colors":["#ff3b30","#007aff","#34c759","#af52de","#ff9500","#30b0c7","#ff2d55","#5856d6","#a2845e","#8a9a00"],"max_people":10,"app":true,"search":true,"precise":false,"won":0,"run_budget":0,"k":0};   // 서버가 넣어 준다: colors(사람 색), max_people, search(장소 이름 검색이 되는가)
+const CFG = {"colors":["#ff3b30","#007aff","#34c759","#af52de","#ff9500","#30b0c7","#ff2d55","#5856d6","#a2845e","#8a9a00"],"max_people":10,"app":true,"search":true,"precise":true,"won":25,"run_budget":60,"k":15};   // 서버가 넣어 준다: colors(사람 색), max_people, search(장소 이름 검색이 되는가)
 const $ = id => document.getElementById(id);
 const SAVE_KEY = "meetpoint.form.v1";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -124,13 +154,23 @@ const filled = () => state.people.filter(p => p.place.trim()).length;
 // 최대 호출 수 = 후보 수 × 사람 수. 후보는 15곳인데, 한 번 상한(60회)을 넘으면 프로그램이 후보 수를 줄인다.
 const maxWon = () => { const n = Math.max(2, filled()); return Math.min(CFG.k, Math.floor(CFG.run_budget / n)) * n * CFG.won; };
 const usePrecise = () => CFG.precise && precise && state.mode === "transit";
+let progress = "";   // 정밀 계산 진행 상황 글(폰 단독 웹앱만 알려 준다). 예: "7/15곳"
 function renderGo() {
   $("opt").classList.toggle("on", CFG.precise && state.mode === "transit");
   $("gap").style.display = (CFG.precise && state.mode === "transit") ? "none" : "block";
   $("sw").setAttribute("aria-checked", String(usePrecise()));
   $("optText").textContent = `실제 길찾기(ODsay)로 상위 후보를 다시 계산해. 30초쯤 걸리고 최대 약 ${maxWon().toLocaleString()}원이 들어.`;
-  $("goText").textContent = busy ? (usePrecise() ? "정밀 계산 중… 30초쯤 걸려" : "찾는 중…")
+  $("goText").textContent = busy ? (usePrecise() ? (progress ? `정밀 계산 중… ${progress}` : "정밀 계산 중… 30초쯤 걸려") : "찾는 중…")
     : (usePrecise() ? `정밀 계산으로 찾기 · 최대 약 ${maxWon().toLocaleString()}원` : "약속 장소 찾기");
+  // ODsay 키 칸: 키를 이 기기에 두는 쪽(폰 단독 웹앱)에서, 정밀 계산을 켰을 때만
+  const keyed = !!backend.key && usePrecise();
+  $("keybox").classList.toggle("on", keyed);
+  if (keyed) {
+    const has = !!backend.key.get(), n = backend.usage ? backend.usage.get() : 0;
+    $("keyNew").style.display = has ? "none" : "block";
+    $("keyOld").style.display = has ? "flex" : "none";
+    $("keyInfo").textContent = `키가 이 기기에 저장돼 있어 · 이번 달 ${n}회, 약 ${(n * CFG.won).toLocaleString()}원`;
+  }
 }
 
 function render(focusRow) {
@@ -153,7 +193,19 @@ $("rows").addEventListener("input", e => {
   const t = e.target; if (!t.dataset.f) return;
   state.people[+t.dataset.i][t.dataset.f] = t.value; save(); showError(""); renderGo();
 });
-$("sw").addEventListener("click", () => { precise = !precise; renderGo(); });
+$("sw").addEventListener("click", () => {
+  precise = !precise; showError(""); renderGo();
+  if (usePrecise() && backend.key && !backend.key.get()) $("okey").focus();
+});
+function saveKey() {
+  const v = $("okey").value.trim();
+  if (!v || /\s/.test(v)) { showError("ODsay 키를 빈칸 없이 그대로 붙여 넣어줘."); return; }
+  if (!backend.key.set(v)) { showError("이 브라우저에는 저장할 수 없어(사생활 보호 모드일 수 있어)."); return; }
+  $("okey").value = ""; showError(""); renderGo();
+}
+$("okeySave").addEventListener("click", saveKey);
+$("okey").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); saveKey(); } });
+$("okeyClear").addEventListener("click", () => { backend.key.clear(); renderGo(); });
 $("rows").addEventListener("click", e => {
   const b = e.target.closest(".del"); if (!b) return;
   state.people.splice(+b.dataset.i, 1); save(); render();
@@ -186,9 +238,11 @@ const backend = window.MEETPOINT_BACKEND || {
     return data;
   },
 };
+// 정밀 계산 중에 "몇 번째 후보까지 왔는지" 알려 오면 버튼 글에 보여준다
+backend.onProgress = (done, total) => { progress = `${done}/${total}곳`; if (busy) renderGo(); };
 function showError(text) { $("err").textContent = text; $("err").classList.toggle("on", !!text); }
 function setBusy(on) {
-  busy = on; $("go").disabled = on; $("go").classList.toggle("busy", on); $("sw").disabled = on;
+  busy = on; progress = ""; $("go").disabled = on; $("go").classList.toggle("busy", on); $("sw").disabled = on;
   renderGo();
 }
 
@@ -198,6 +252,7 @@ $("form").addEventListener("submit", async e => {
   // 장소를 채운 줄만 보낸다. 이름을 비워 두면 흐리게 보이던 이름(나, 친구1 …)을 쓴다.
   const people = state.people.map((p, i) => ({ label: p.label.trim() || defaultName(i), place: p.place.trim() })).filter(p => p.place);
   if (people.length < 2) { showError("출발지를 두 곳 이상 넣어줘."); return; }
+  if (usePrecise() && backend.key && !backend.key.get()) { showError("정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해줘."); $("okey").focus(); return; }
   showError(""); setBusy(true);
   try {
     const data = await backend.find({ people, mode: state.mode, precise: usePrecise() });
@@ -215,7 +270,7 @@ $("hint").innerHTML = CFG.app
   ? (CFG.search
       ? "지하철역은 ‘역’을 빼고 써도 돼(강남, 홍대). 학교·건물·주소는 인터넷이 있을 때 찾아 주고, 어디가 잡혔는지 결과 화면에 나와. 역 이름만 쓰면 인터넷 없이도 돼."
       : "지하철역 이름으로 넣어줘. ‘역’은 빼고 써도 돼(강남, 홍대). ‘위도,경도’도 돼. 이 앱은 폰 안에서 계산해서 인터넷이 없어도 열려.") +
-    "<br>지하철 그래프로 어림한 시간이야. 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어. 정밀 계산은 노트북 버전에만 있어."
+    "<br>기본은 지하철 그래프로 어림한 시간이야(무료). 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어. 그럴 땐 정밀 계산을 켜(ODsay 키 필요, 유료)."
   : ((CFG.search
   ? "지하철역은 ‘역’을 빼고 써도 돼(강남, 홍대). 학교·건물·주소는 서울 안을 먼저 검색하고, 어디가 잡혔는지 결과 화면에 나오니까 한 번 확인해줘."
   : "지금은 장소 이름 검색이 꺼져 있어(카카오 키 없음). 지하철역 이름이나 ‘위도,경도’로 넣어줘.") +

@@ -10,12 +10,12 @@
 //   하나로 합쳐 두면 글자 하나만 고쳐도 6 MB 를 다시 받아야 해서, 새 버전이 폰에 반영되는 데 한참 걸렸다.
 // 새 버전이 반영되는 순서: 브라우저가 이 파일이 달라진 걸 알아챔 → 새 앱 저장소에 새 파일을 받음 → 옛 앱 저장소를 지움
 //                        → 열려 있던 화면에 "바뀌었다"고 알림(app.js 가 화면을 한 번 새로 연다).
-const VERSION = "10dc11f24bca";
+const VERSION = "356a6b85e75f";
 const RUNTIME_ID = "v314.0.8";
 const APP_CACHE = "meetpoint-app-" + VERSION;
 const RUNTIME_CACHE = "meetpoint-runtime-" + RUNTIME_ID;
-const SHELL = ["index.html", "app.js", "bundle.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];        // 우리 앱 파일 (빌드할 때 채워진다)
-const RUNTIME = ["https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js", "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.asm.mjs", "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.asm.wasm", "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/python_stdlib.zip", "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide-lock.json"];    // 파이썬 실행기 파일 (다른 서버에 있다)
+const SHELL = ["index.html", "app.js", "worker.mjs", "bundle.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];        // 우리 앱 파일 (빌드할 때 채워진다)
+const RUNTIME = ["https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs", "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.asm.mjs", "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.asm.wasm", "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/python_stdlib.zip", "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide-lock.json"];    // 파이썬 실행기 파일 (다른 서버에 있다)
 
 self.addEventListener("install", event => {
   event.waitUntil((async () => {

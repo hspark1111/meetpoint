@@ -1,19 +1,77 @@
-// meetpoint 폰 단독 웹앱의 본체.
+// meetpoint 폰 단독 웹앱의 화면 쪽 본체.
 //
-// 하는 일
-//   1) 브라우저 안에서 도는 파이썬 실행기(Pyodide)를 켠다.
-//   2) 우리 파이썬 코드와 지하철 데이터(bundle.json)를 그 안에 싣는다.
-//   3) 입력 화면(web_form.html 을 그대로 쓴다)이 "찾아줘" 하면
-//        ① 파이썬에게 "검색이 필요한 출발지가 있어?" 하고 묻고 (webcore.search_requests)
-//        ② 있으면 카카오에 물어 오고 (파이썬은 브라우저 안에서 인터넷을 직접 못 부른다 → 이 심부름만 여기서 한다)
-//        ③ 파이썬에게 계산을 맡긴 뒤 (webcore.find_app), 돌아온 결과 지도(HTML)를 입력 화면 위에 겹쳐 띄운다.
-// 계산과 검색 규칙(서울 먼저 등)은 노트북 버전과 같은 파이썬 코드에 있다. 여기에는 없다.
+// 역할 나누기
+//   · 계산은 작업 스레드(worker.mjs) 안의 파이썬이 한다. 여기서는 쪽지를 주고받기만 한다.
+//   · 여기서 직접 하는 일은 세 가지뿐이다.
+//       ① 카카오 장소 검색 심부름  (카카오 스크립트는 화면 쪽에서만 돈다)
+//       ② 결과 지도를 입력 화면 위에 겹쳐 띄우기
+//       ③ 이 기기에만 두는 것 보관: ODsay 키, 이번 달 ODsay 호출 횟수
+// 입력 화면(web_form.html 을 그대로 쓴다)이 "찾아줘" 하면
+//   파이썬에게 "검색이 필요한 출발지가 있어?" (search_requests) → 있으면 카카오에 물어 옴 → 파이썬에게 계산 맡김 (find_app)
+//   → 돌아온 결과 지도(HTML)를 띄운다.  검색 규칙·계산·ODsay 호출은 전부 노트북 버전과 같은 파이썬 코드다.
 (() => {
   "use strict";
-  const CFG = {"pyodide": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/", "version": "10dc11f24bca", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { pyodide: 실행기 주소, version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
+  const CFG = {"version": "356a6b85e75f", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
 
-  // ---------- 파이썬 켜기 (한 번만. 실패하면 다음에 다시 시도할 수 있게 비운다) ----------
-  let booting = null;
+  // ---------- 작업 스레드와 쪽지 주고받기 ----------
+  let worker = null, nextId = 1;
+  const waiting = new Map();            // 쪽지 번호 → 답을 기다리는 쪽 { resolve, reject }
+  function startWorker() {
+    worker = new Worker("worker.mjs", { type: "module" });
+    worker.onmessage = e => {
+      if (typeof e.data === "string") {                        // 파이썬이 보낸 진행 상황: '{"progress":[지금, 전체]}'
+        try {
+          const p = JSON.parse(e.data).progress;
+          if (p && backend.onProgress) backend.onProgress(p[0], p[1]);
+        } catch (err) { /* 모르는 글은 무시 */ }
+        return;
+      }
+      const w = waiting.get(e.data.id);
+      if (!w) return;
+      waiting.delete(e.data.id);
+      if (e.data.ok) w.resolve(e.data.result); else w.reject(new Error(e.data.error));
+    };
+    worker.onerror = () => {                                   // 작업 스레드 자체가 죽었다 → 기다리던 것을 모두 실패로 돌리고, 다음에 새로 켠다
+      for (const w of waiting.values()) w.reject(new Error("worker"));
+      waiting.clear(); worker = null;
+    };
+  }
+  function ask(op, ...args) {
+    if (!worker) startWorker();
+    return new Promise((resolve, reject) => {
+      const id = nextId++;
+      waiting.set(id, { resolve, reject });
+      worker.postMessage({ id, op, args });
+    });
+  }
+  const boot = () => ask("boot");
+
+  // ---------- 이 기기에만 두는 것 ----------
+  // ODsay 키: 돈이 나가는 키라서 공개 페이지에 넣지 않는다. 사용자가 이 기기에 한 번 넣으면 이 브라우저 저장소에만 둔다.
+  // 호출 횟수: 이 기기에서 이번 달에 ODsay 를 몇 번 불렀는지(노트북에서 부른 것은 노트북 장부에 따로 있다).
+  const KEY_AT = "meetpoint.odsay.key.v1", USE_AT = "meetpoint.odsay.usage.v1";
+  const store = {
+    get(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } },
+    set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+  };
+  const thisMonth = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+  const readUsage = () => { try { return JSON.parse(store.get(USE_AT) || "{}") || {}; } catch (e) { return {}; } };
+  const key = {
+    get: () => store.get(KEY_AT),
+    set: v => store.set(KEY_AT, String(v).trim()),
+    clear: () => store.del(KEY_AT),
+  };
+  const usage = {
+    get: () => { const n = readUsage()[thisMonth()]; return Number.isInteger(n) && n > 0 ? n : 0; },
+    add: n => { if (n > 0) store.set(USE_AT, JSON.stringify({ [thisMonth()]: usage.get() + n })); },   // 지난달 것은 버린다
+  };
+
+  // ---------- 카카오 장소 검색 (심부름) ----------
+  // 여기 쓰는 키는 '브라우저용(JavaScript) 키'다. 공개 페이지에 들어가는 것을 전제로 만든 키이고,
+  // 카카오 설정에 등록한 사이트 주소에서만 동작한다. (숨겨야 하는 카카오 REST 키는 이 앱에 들어 있지 않다.)
+  const WAIT_MS = 8000;
+  const timeout = (promise, why) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error(why)), WAIT_MS))]);
   function loadScript(src) {
     return new Promise((resolve, reject) => {
       const tag = document.createElement("script");
@@ -21,29 +79,6 @@
       document.head.appendChild(tag);
     });
   }
-  function boot() {
-    if (booting) return booting;
-    booting = (async () => {
-      const bundle = fetch("bundle.json").then(r => { if (!r.ok) throw new Error("bundle.json " + r.status); return r.json(); });
-      await loadScript(CFG.pyodide + "pyodide.js");
-      const py = await loadPyodide({ indexURL: CFG.pyodide });
-      for (const [path, text] of Object.entries(await bundle)) {
-        const full = "/app/" + path;
-        py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
-        py.FS.writeFile(full, text);
-      }
-      py.runPython('import sys\nsys.path.insert(0, "/app")\nfrom meetpoint.webcore import search_requests, find_app');
-      return { requests: py.globals.get("search_requests"), find: py.globals.get("find_app") };
-    })();
-    booting.catch(() => { booting = null; });
-    return booting;
-  }
-
-  // ---------- 카카오 장소 검색 (심부름) ----------
-  // 여기 쓰는 키는 '브라우저용(JavaScript) 키'다. 공개 페이지에 들어가는 것을 전제로 만든 키이고,
-  // 카카오 설정에 등록한 사이트 주소에서만 동작한다. (숨겨야 하는 REST 키·ODsay 키는 이 앱에 들어 있지 않다.)
-  const WAIT_MS = 8000;
-  const timeout = (promise, why) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error(why)), WAIT_MS))]);
   let kakaoLoading = null;
   function loadKakao() {
     if (kakaoLoading) return kakaoLoading;
@@ -113,19 +148,31 @@
   });
 
   // ---------- 입력 화면이 계산을 맡기는 창구 ----------
-  window.MEETPOINT_BACKEND = {
+  const backend = window.MEETPOINT_BACKEND = {
     downMessage: "계산 프로그램을 불러오지 못했어. 인터넷에 연결된 상태로 한 번 열어 주면 그다음부터는 인터넷 없이도 돼.",
+    key, usage,                 // 입력 화면이 'ODsay 키 넣기' 칸과 이번 달 사용량을 보여주는 데 쓴다
+    onProgress: null,           // 입력 화면이 넣어 두면 정밀 계산 중에 (지금, 전체) 로 불린다
     async find(payload) {
-      const py = await boot();
-      const text = JSON.stringify(payload);
-      const plan = JSON.parse(py.requests(text));
-      const searched = plan.ok ? await searchAll(plan.queries) : [];   // 입력이 이상하면 검색하지 않는다(오류 문장은 아래 계산이 돌려준다)
-      const out = JSON.parse(py.find(text, JSON.stringify(searched)));
+      const precise = payload.precise === true;
+      if (precise && !key.get()) return { ok: false, error: "정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해줘." };
+      if (precise && navigator.onLine === false) return { ok: false, error: "정밀 계산은 인터넷이 필요해. 연결하고 다시 하거나, 정밀 계산을 끄고 찾아줘." };
+      const text = JSON.stringify({ people: payload.people, mode: payload.mode });
+      let out;
+      try {
+        const plan = JSON.parse(await ask("requests", text));
+        const searched = plan.ok ? await searchAll(plan.queries) : [];   // 입력이 이상하면 검색하지 않는다(오류 문장은 아래 계산이 돌려준다)
+        const options = precise ? { precise: true, odsay_key: key.get(), month_calls: usage.get() } : {};
+        out = JSON.parse(await ask("find", text, JSON.stringify(searched), JSON.stringify(options)));
+      } catch (e) {
+        if (e.message === "boot") throw e;                            // 계산 프로그램을 못 켰다 → 입력 화면이 downMessage 를 보여준다
+        return { ok: false, error: "계산하다가 문제가 생겼어. 앱을 닫았다가 다시 열어서 해줘." };
+      }
+      usage.add(out.called || 0);                                     // 실패했더라도 실제로 부른 만큼은 적는다
       if (out.ok) { showResult(out.html); return { ok: true }; }
-      return out;
+      return { ok: false, error: out.error };
     },
   };
-  window.MEETPOINT_APP = { boot, searchAll, version: CFG.version };   // 확인·디버깅용
+  window.MEETPOINT_APP = { boot, ask, searchAll, version: CFG.version };   // 확인·디버깅용
 
   // 화면이 뜨자마자 미리 켜 둔다(사용자가 입력하는 동안 준비가 끝난다)
   window.addEventListener("load", () => { boot().catch(() => {}); });
@@ -135,11 +182,11 @@
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     // 새 버전이 설치되면 화면을 한 번 새로 연다(안 그러면 다음에 열 때까지 옛 화면이 보인다).
     // 처음 설치할 때는 새로 열 필요가 없다 → '이미 서비스 워커가 맡고 있던 화면'일 때만 한다.
-    // 입력하던 내용은 글자를 칠 때마다 저장되므로 새로 열려도 그대로 남는다. 결과 지도를 보는 중이면 방해하지 않는다.
+    // 입력하던 내용은 글자를 칠 때마다 저장되므로 새로 열려도 그대로 남는다. 결과 지도를 보는 중이거나 계산 중이면 방해하지 않는다.
     const hadWorker = !!navigator.serviceWorker.controller;
     let reloaded = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (!hadWorker || reloaded || frame) return;
+      if (!hadWorker || reloaded || frame || waiting.size) return;
       reloaded = true; location.reload();
     });
     window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
