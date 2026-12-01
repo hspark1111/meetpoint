@@ -102,7 +102,7 @@
   <p class="hint" id="hint"></p>
 </div>
 <script>
-const CFG = {"colors":["#ff3b30","#007aff","#34c759","#af52de","#ff9500","#30b0c7","#ff2d55","#5856d6","#a2845e","#8a9a00"],"max_people":10,"app":true,"search":false,"precise":false,"won":0,"run_budget":0,"k":0};   // 서버가 넣어 준다: colors(사람 색), max_people, search(장소 이름 검색이 되는가)
+const CFG = {"colors":["#ff3b30","#007aff","#34c759","#af52de","#ff9500","#30b0c7","#ff2d55","#5856d6","#a2845e","#8a9a00"],"max_people":10,"app":true,"search":true,"precise":false,"won":0,"run_budget":0,"k":0};   // 서버가 넣어 준다: colors(사람 색), max_people, search(장소 이름 검색이 되는가)
 const $ = id => document.getElementById(id);
 const SAVE_KEY = "meetpoint.form.v1";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -212,8 +212,10 @@ $("form").addEventListener("submit", async e => {
 window.addEventListener("pageshow", () => setBusy(false));
 
 $("hint").innerHTML = CFG.app
-  ? "지하철역 이름으로 넣어줘. ‘역’은 빼고 써도 돼(강남, 홍대). ‘위도,경도’도 돼. 이 앱은 폰 안에서 계산해서 인터넷이 없어도 열려." +
-    "<br>지하철 그래프로 어림한 시간이야. 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어. 장소 이름 검색과 정밀 계산은 아직 노트북 버전에만 있어."
+  ? (CFG.search
+      ? "지하철역은 ‘역’을 빼고 써도 돼(강남, 홍대). 학교·건물·주소는 인터넷이 있을 때 찾아 주고, 어디가 잡혔는지 결과 화면에 나와. 역 이름만 쓰면 인터넷 없이도 돼."
+      : "지하철역 이름으로 넣어줘. ‘역’은 빼고 써도 돼(강남, 홍대). ‘위도,경도’도 돼. 이 앱은 폰 안에서 계산해서 인터넷이 없어도 열려.") +
+    "<br>지하철 그래프로 어림한 시간이야. 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어. 정밀 계산은 노트북 버전에만 있어."
   : ((CFG.search
   ? "지하철역은 ‘역’을 빼고 써도 돼(강남, 홍대). 학교·건물·주소는 서울 안을 먼저 검색하고, 어디가 잡혔는지 결과 화면에 나오니까 한 번 확인해줘."
   : "지금은 장소 이름 검색이 꺼져 있어(카카오 키 없음). 지하철역 이름이나 ‘위도,경도’로 넣어줘.") +
