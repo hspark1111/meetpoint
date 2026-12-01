@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>어디서 만날까?</title>
+<style>
+  /* 색은 지도 화면(map_template.html)과 같은 값을 쓴다 */
+  :root { --bg:#f5f5f7; --panel:#ffffff; --line:rgba(0,0,0,.08); --text:#1d1d1f; --muted:#6e6e73; --faint:#86868b; --accent:#0071e3; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Segoe UI", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%; }
+  .wrap { max-width:520px; margin:0 auto; padding:max(32px, env(safe-area-inset-top)) 18px 48px; }
+  h1 { font-size:32px; font-weight:700; letter-spacing:-0.025em; line-height:1.15; margin:20px 0 8px; }
+  .lead { color:var(--muted); font-size:15.5px; line-height:1.5; margin:0 0 26px; }
+  .cap { font-size:13px; font-weight:600; color:var(--faint); margin:0 4px 8px; }
+
+  /* 사람 목록: 흰 카드 안에 줄이 쌓인다 (iOS 설정 화면의 묶음 목록과 같은 모양) */
+  .card { background:var(--panel); border-radius:16px; overflow:hidden; box-shadow:0 0 0 1px var(--line); }
+  .person { position:relative; display:flex; align-items:center; gap:10px; min-height:56px; padding:0 6px 0 16px; }
+  .person + .person::before, .add::before { content:""; position:absolute; left:38px; right:0; top:0; border-top:1px solid var(--line); }
+  .dot { flex:0 0 auto; width:10px; height:10px; border-radius:50%; }
+  /* 글자 크기 16px: 그보다 작으면 아이폰이 입력할 때 화면을 멋대로 확대한다 */
+  .person input { border:0; outline:0; background:transparent; font:inherit; font-size:16px; color:var(--text); padding:16px 0; min-width:0; }
+  .person input::placeholder { color:#b0b0b6; }
+  .person .nm { flex:0 0 4.4em; font-weight:600; }
+  .person .bar { flex:0 0 1px; height:22px; background:var(--line); }
+  .person .pl { flex:1 1 auto; }
+  .del { flex:0 0 40px; height:40px; border:0; padding:0; background:transparent; color:#b0b0b6; border-radius:50%; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; }
+  .del:active { background:rgba(0,0,0,.06); color:var(--muted); }
+  .del svg { width:18px; height:18px; fill:currentColor; }
+  .del[hidden] { display:flex; visibility:hidden; }   /* 두 명일 때는 지울 수 없다. 자리는 그대로 둬서 입력 칸 폭이 안 변하게 */
+  .add { position:relative; display:flex; align-items:center; gap:10px; width:100%; min-height:54px; padding:0 16px; border:0;
+    background:transparent; color:var(--accent); font:inherit; font-size:16px; font-weight:500; cursor:pointer; text-align:left; }
+  .add:active { background:rgba(0,0,0,.04); }
+  .add svg { width:12px; height:12px; margin:0 -1px; stroke:currentColor; stroke-width:2.2; fill:none; stroke-linecap:round; }
+  .add[hidden] { display:none; }
+
+  /* 이동 수단: 둘 중 하나를 고르는 조각 버튼 */
+  .seg { display:flex; background:rgba(118,118,128,.12); border-radius:11px; padding:2px; margin:18px 0 14px; }
+  .seg button { flex:1; border:0; background:transparent; padding:9px 8px; border-radius:9px; font:inherit; font-size:14.5px; font-weight:500;
+    color:var(--text); cursor:pointer; }
+  .seg button.on { background:#fff; font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); }
+
+  /* 정밀 계산 스위치 (대중교통 + ODsay 키가 있을 때만 보인다) */
+  .opt { display:none; align-items:center; gap:12px; padding:12px 14px 12px 16px; margin:0 0 22px; }
+  .opt.on { display:flex; }
+  .opt .tx { flex:1 1 auto; min-width:0; }
+  .opt .t1 { font-size:16px; font-weight:500; }
+  .opt .t2 { font-size:12.5px; color:var(--muted); line-height:1.45; margin-top:2px; }
+  .sw { flex:0 0 51px; height:31px; border:0; padding:0; border-radius:16px; background:rgba(120,120,128,.24); position:relative; cursor:pointer;
+    transition:background .2s ease; }
+  .sw::after { content:""; position:absolute; left:2px; top:2px; width:27px; height:27px; border-radius:50%; background:#fff;
+    box-shadow:0 2px 5px rgba(0,0,0,.2); transition:transform .22s cubic-bezier(.3,.7,.3,1); }
+  .sw[aria-checked="true"] { background:#34c759; }
+  .sw[aria-checked="true"]::after { transform:translateX(20px); }
+  .go { width:100%; min-height:54px; padding:0 16px; border:0; border-radius:14px; background:var(--accent); color:#fff; font:inherit;
+    font-size:17px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px;
+    transition:transform .1s ease-out, opacity .2s ease; }
+  .go:active { transform:scale(.98); }
+  .go:disabled { opacity:.6; cursor:default; transform:none; }
+  .spin { width:18px; height:18px; border-radius:50%; border:2.5px solid rgba(255,255,255,.4); border-top-color:#fff;
+    animation:spin .8s linear infinite; display:none; }
+  .go.busy .spin { display:block; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .err { display:none; margin-top:14px; padding:12px 14px; border-radius:12px; background:rgba(255,59,48,.1); font-size:14.5px; line-height:1.5;
+    overflow-wrap:anywhere; }
+  .err.on { display:block; }
+  .hint { color:var(--faint); font-size:12.5px; line-height:1.65; margin:22px 4px 0; }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration:2.4s; } .go { transition:none; } }
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#f5f5f7">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="app.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <h1>어디서 만날까?</h1>
+  <p class="lead">각자 출발하는 곳을 넣으면, 모두의 이동 시간이 비슷한 지하철역을 찾아줘.</p>
+  <div class="cap">출발지</div>
+  <form id="form" autocomplete="off">
+    <div class="card">
+      <div id="rows"></div>
+      <button type="button" class="add" id="add"><svg viewBox="0 0 12 12"><path d="M6 1v10M1 6h10"/></svg>사람 추가</button>
+    </div>
+    <div class="seg" id="seg" role="group" aria-label="이동 수단">
+      <button type="button" data-mode="transit">대중교통</button><button type="button" data-mode="car">자동차</button>
+    </div>
+    <div class="card opt" id="opt">
+      <div class="tx"><div class="t1">정밀 계산</div><div class="t2" id="optText"></div></div>
+      <button type="button" class="sw" id="sw" role="switch" aria-checked="false" aria-label="정밀 계산"></button>
+    </div>
+    <div id="gap" style="height:8px"></div>
+    <button type="submit" class="go" id="go"><span class="spin"></span><span id="goText">약속 장소 찾기</span></button>
+    <div class="err" id="err" role="alert"></div>
+  </form>
+  <p class="hint" id="hint"></p>
+</div>
+<script>
+const CFG = {"colors":["#ff3b30","#007aff","#34c759","#af52de","#ff9500","#30b0c7","#ff2d55","#5856d6","#a2845e","#8a9a00"],"max_people":10,"app":true,"search":false,"precise":false,"won":0,"run_budget":0,"k":0};   // 서버가 넣어 준다: colors(사람 색), max_people, search(장소 이름 검색이 되는가)
+const $ = id => document.getElementById(id);
+const SAVE_KEY = "meetpoint.form.v1";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const defaultName = i => i === 0 ? "나" : "친구" + i;
+
+// 입력한 내용은 이 브라우저에만 적어 둔다(결과 화면에서 돌아오거나 다시 열어도 그대로 있게). 서버에는 저장하지 않는다.
+let state = { people: [{ label: "", place: "" }, { label: "", place: "" }], mode: "transit" };
+try {
+  const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || "null");
+  if (saved && Array.isArray(saved.people) && saved.people.length >= 2) {
+    state.people = saved.people.slice(0, CFG.max_people).map(p => ({ label: String(p.label || ""), place: String(p.place || "") }));
+    if (saved.mode === "car") state.mode = "car";
+  }
+} catch (e) { /* 저장소를 못 쓰는 브라우저(사생활 보호 모드 등)에서도 그냥 동작한다 */ }
+const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) {} };
+// 정밀 계산(돈이 드는 것)은 저장하지 않는다: 화면을 열 때마다 꺼진 상태로 시작해서, 모르고 돈을 쓰는 일이 없게 한다.
+let precise = false, busy = false;
+const filled = () => state.people.filter(p => p.place.trim()).length;
+// 최대 호출 수 = 후보 수 × 사람 수. 후보는 15곳인데, 한 번 상한(60회)을 넘으면 프로그램이 후보 수를 줄인다.
+const maxWon = () => { const n = Math.max(2, filled()); return Math.min(CFG.k, Math.floor(CFG.run_budget / n)) * n * CFG.won; };
+const usePrecise = () => CFG.precise && precise && state.mode === "transit";
+function renderGo() {
+  $("opt").classList.toggle("on", CFG.precise && state.mode === "transit");
+  $("gap").style.display = (CFG.precise && state.mode === "transit") ? "none" : "block";
+  $("sw").setAttribute("aria-checked", String(usePrecise()));
+  $("optText").textContent = `실제 길찾기(ODsay)로 상위 후보를 다시 계산해. 30초쯤 걸리고 최대 약 ${maxWon().toLocaleString()}원이 들어.`;
+  $("goText").textContent = busy ? (usePrecise() ? "정밀 계산 중… 30초쯤 걸려" : "찾는 중…")
+    : (usePrecise() ? `정밀 계산으로 찾기 · 최대 약 ${maxWon().toLocaleString()}원` : "약속 장소 찾기");
+}
+
+function render(focusRow) {
+  const placeHint = CFG.search ? "장소 이름, 역, 주소" : "지하철역 이름";
+  $("rows").innerHTML = state.people.map((p, i) =>
+    `<div class="person"><span class="dot" style="background:${CFG.colors[i % CFG.colors.length]}"></span>` +
+    `<input class="nm" data-i="${i}" data-f="label" value="${esc(p.label)}" placeholder="${defaultName(i)}" maxlength="20" aria-label="${i + 1}번째 사람 이름" enterkeyhint="next">` +
+    `<span class="bar"></span>` +
+    `<input class="pl" data-i="${i}" data-f="place" value="${esc(p.place)}" placeholder="${placeHint}" maxlength="80" aria-label="${i + 1}번째 사람 출발지" ` +
+    `enterkeyhint="${i === state.people.length - 1 ? "search" : "next"}" autocapitalize="off" autocorrect="off" spellcheck="false">` +
+    `<button type="button" class="del" data-i="${i}" aria-label="${i + 1}번째 사람 지우기" ${state.people.length <= 2 ? "hidden" : ""}>` +
+    `<svg viewBox="0 0 18 18"><path d="M9 1.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15Zm3.2 9.6-1.1 1.1L9 10.1l-2.1 2.1-1.1-1.1L7.9 9 5.8 6.9l1.1-1.1L9 7.9l2.1-2.1 1.1 1.1L10.1 9l2.1 2.1Z"/></svg></button></div>`).join("");
+  $("add").hidden = state.people.length >= CFG.max_people;
+  document.querySelectorAll("#seg button").forEach(b => b.classList.toggle("on", b.dataset.mode === state.mode));
+  renderGo();
+  if (focusRow !== undefined) { const t = document.querySelector(`.pl[data-i="${focusRow}"]`); if (t) t.focus(); }
+}
+
+$("rows").addEventListener("input", e => {
+  const t = e.target; if (!t.dataset.f) return;
+  state.people[+t.dataset.i][t.dataset.f] = t.value; save(); showError(""); renderGo();
+});
+$("sw").addEventListener("click", () => { precise = !precise; renderGo(); });
+$("rows").addEventListener("click", e => {
+  const b = e.target.closest(".del"); if (!b) return;
+  state.people.splice(+b.dataset.i, 1); save(); render();
+});
+// 엔터: 이름 칸 → 같은 줄 장소 칸, 장소 칸 → 다음 줄(마지막 줄이면 찾기)
+$("rows").addEventListener("keydown", e => {
+  if (e.key !== "Enter" || e.isComposing || !e.target.dataset.f) return;
+  const i = +e.target.dataset.i;
+  const next = e.target.dataset.f === "label" ? document.querySelector(`.pl[data-i="${i}"]`)
+                                              : document.querySelector(`.nm[data-i="${i + 1}"]`);
+  if (next) { e.preventDefault(); next.focus(); }
+});
+$("add").addEventListener("click", () => {
+  if (state.people.length >= CFG.max_people) return;
+  state.people.push({ label: "", place: "" }); save(); render(state.people.length - 1);
+});
+$("seg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.mode = b.dataset.mode; save(); render();
+});
+
+// 계산을 맡길 곳. 기본은 노트북의 서버(/api/find)다.
+// 폰 단독 웹앱은 이 화면을 그대로 쓰되, window.MEETPOINT_BACKEND 로 '브라우저 안에서 계산하는' 쪽을 끼워 넣는다(pwa/app.js).
+const backend = window.MEETPOINT_BACKEND || {
+  downMessage: "PC의 프로그램에 연결하지 못했어. 프로그램 창이 켜져 있는지, 폰이 같은 와이파이인지 확인해줘.",
+  async find(payload) {
+    const res = await fetch("/api/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const data = await res.json();
+    if (data.ok) { location.href = "/r/" + encodeURIComponent(data.id); return { leaving: true }; }
+    return data;
+  },
+};
+function showError(text) { $("err").textContent = text; $("err").classList.toggle("on", !!text); }
+function setBusy(on) {
+  busy = on; $("go").disabled = on; $("go").classList.toggle("busy", on); $("sw").disabled = on;
+  renderGo();
+}
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  if ($("go").disabled) return;
+  // 장소를 채운 줄만 보낸다. 이름을 비워 두면 흐리게 보이던 이름(나, 친구1 …)을 쓴다.
+  const people = state.people.map((p, i) => ({ label: p.label.trim() || defaultName(i), place: p.place.trim() })).filter(p => p.place);
+  if (people.length < 2) { showError("출발지를 두 곳 이상 넣어줘."); return; }
+  showError(""); setBusy(true);
+  try {
+    const data = await backend.find({ people, mode: state.mode, precise: usePrecise() });
+    if (data.leaving) return;          // 결과 화면으로 넘어가는 중. 버튼은 '찾는 중'으로 둔 채 둔다
+    if (!data.ok) showError(data.error || "계산하지 못했어. 입력을 확인하고 다시 해줘.");
+  } catch (err) {
+    showError(backend.downMessage);
+  }
+  setBusy(false);
+});
+// 결과 화면에서 '뒤로'로 돌아오면 브라우저가 이 화면을 그대로 되살린다 → '찾는 중' 상태를 풀어 준다
+window.addEventListener("pageshow", () => setBusy(false));
+
+$("hint").innerHTML = CFG.app
+  ? "지하철역 이름으로 넣어줘. ‘역’은 빼고 써도 돼(강남, 홍대). ‘위도,경도’도 돼. 이 앱은 폰 안에서 계산해서 인터넷이 없어도 열려." +
+    "<br>지하철 그래프로 어림한 시간이야. 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어. 장소 이름 검색과 정밀 계산은 아직 노트북 버전에만 있어."
+  : ((CFG.search
+  ? "지하철역은 ‘역’을 빼고 써도 돼(강남, 홍대). 학교·건물·주소는 서울 안을 먼저 검색하고, 어디가 잡혔는지 결과 화면에 나오니까 한 번 확인해줘."
+  : "지금은 장소 이름 검색이 꺼져 있어(카카오 키 없음). 지하철역 이름이나 ‘위도,경도’로 넣어줘.") +
+  "<br>기본은 지하철 그래프로 어림한 시간이야(무료). 실제와 몇 분 차이 날 수 있고, 역에서 먼 출발지는 더 틀릴 수 있어." +
+  (CFG.precise ? " 그럴 땐 정밀 계산을 켜." : ""));
+render();
+</script>
+</body>
+</html>
