@@ -11,7 +11,7 @@
 //   → 돌아온 결과 지도(HTML)를 띄운다.  검색 규칙·계산·ODsay 호출은 전부 노트북 버전과 같은 파이썬 코드다.
 (() => {
   "use strict";
-  const CFG = {"version": "ebef748f533e", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
+  const CFG = {"version": "e5579eed8fcc", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
 
   // ---------- 작업 스레드와 쪽지 주고받기 ----------
   let worker = null, nextId = 1;
