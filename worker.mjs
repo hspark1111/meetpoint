@@ -18,7 +18,10 @@ let booting = null;
 function boot(savedCache) {
   if (booting) return booting;
   booting = (async () => {
-    const bundle = fetch("bundle.json").then(r => { if (!r.ok) throw new Error("bundle.json " + r.status); return r.json(); });
+    // cache: "no-cache" = 브라우저가 따로 기억해 둔 사본을 쓰기 전에 서버에 "바뀌었어?" 하고 물어본다.
+    // 서비스 워커가 맡고 있을 때는 어차피 저장해 둔 묶음을 받는다(오프라인에서도 된다). 이 옵션은 서비스 워커를 건너뛰는
+    // 경우(강력 새로고침, 첫 방문)에 새 화면 + 옛 계산 묶음이 섞이는 것을 막는다(2026-12-02 실제로 겪음).
+    const bundle = fetch("bundle.json", { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("bundle.json " + r.status); return r.json(); });
     const { loadPyodide } = await import(CFG.pyodide + "pyodide.mjs");
     const py = await loadPyodide({ indexURL: CFG.pyodide });
     for (const [path, text] of Object.entries(await bundle)) {

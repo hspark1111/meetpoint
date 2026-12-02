@@ -11,7 +11,7 @@
 //   → 돌아온 결과 지도(HTML)를 띄운다.  검색 규칙·계산·ODsay 호출은 전부 노트북 버전과 같은 파이썬 코드다.
 (() => {
   "use strict";
-  const CFG = {"version": "e42f8c802473", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
+  const CFG = {"version": "ebef748f533e", "kakao": "abc8a726e6565421e53fc5afab62be3a"};   // 빌드할 때 들어온다: { version: 빌드 지문, kakao: 카카오 JavaScript 키("" 이면 검색 끔) }
 
   // ---------- 작업 스레드와 쪽지 주고받기 ----------
   let worker = null, nextId = 1;
@@ -150,6 +150,7 @@
     closeResult();
     frame = document.createElement("iframe");
     frame.setAttribute("title", "결과 지도");
+    frame.setAttribute("allow", "web-share; clipboard-write");   // 결과 화면의 '공유' 버튼이 이 틀 안에서도 공유 창·복사를 쓸 수 있게
     frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;background:#f5f5f7;z-index:10";
     frame.srcdoc = html;
     document.body.appendChild(frame);
@@ -177,12 +178,14 @@
       const cachedOnly = precise && payload.cached_only === true;   // '최근 검색'에서 다시 볼 때: 받아 둔 결과만 쓰고 새로 부르지 않는다
       if (precise && !cachedOnly && !key.get()) return { ok: false, error: "정밀 계산을 하려면 ODsay 키를 먼저 넣고 저장해 주세요." };
       if (precise && !cachedOnly && navigator.onLine === false) return { ok: false, error: "정밀 계산은 인터넷이 필요해요. 연결하고 다시 하거나, 정밀 계산을 끄고 찾아 주세요." };
-      const text = JSON.stringify({ people: payload.people, mode: payload.mode });
+      // fair = 순위 기준, hubs = 번화가만 보기, shared = 공유 링크로 들어온 검색인가 (해석은 파이썬 webcore.parse_options 가 한다)
+      const text = JSON.stringify({ people: payload.people, mode: payload.mode, fair: payload.fair, hubs: payload.hubs, shared: payload.shared });
       let out;
       try {
         const plan = JSON.parse(await ask("requests", text));
         const searched = plan.ok ? await searchAll(plan.queries) : [];   // 입력이 이상하면 검색하지 않는다(오류 문장은 아래 계산이 돌려준다)
         const options = precise ? { precise: true, cached_only: cachedOnly, odsay_key: key.get(), month_calls: usage.get() } : {};
+        options.share_base = location.origin + location.pathname;      // 공유 링크의 앞부분 = 지금 이 앱이 열려 있는 주소
         out = JSON.parse(await ask("find", text, JSON.stringify(searched), JSON.stringify(options)));
       } catch (e) {
         if (e.message === "boot") throw e;                            // 계산 프로그램을 못 켰다 → 입력 화면이 downMessage 를 보여준다
